@@ -82,6 +82,7 @@ def crear_servidor():
         input("Enter para salir")
         raise SystemExit
     srv.listen(1)
+    print("Escuchando en el canal Bluetooth", canal)
     srv.settimeout(1)
     mac = 0
     try:

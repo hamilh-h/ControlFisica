@@ -1,10 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/raiz"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#12171E"
+    android:background="#F3F5FB"
+    android:clipChildren="false"
+    android:clipToPadding="false"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="20dp"
+    android:paddingTop="28dp"
+    android:paddingBottom="20dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -12,132 +17,277 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/txtEstado"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Desconectado"
-            android:textColor="#FF8A80"
-            android:textSize="16sp" />
+            android:orientation="vertical">
 
-        <Button
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-black"
+                android:text="Control Física"
+                android:textColor="#1C2233"
+                android:textSize="26sp" />
+
+            <LinearLayout
+                android:id="@+id/pillEstado"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_pill"
+                android:elevation="2dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp">
+
+                <View
+                    android:id="@+id/punto"
+                    android:layout_width="9dp"
+                    android:layout_height="9dp"
+                    android:background="@drawable/punto" />
+
+                <TextView
+                    android:id="@+id/txtEstado"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="Desconectado"
+                    android:textColor="#7A8399"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
             android:id="@+id/btnConectar"
             android:layout_width="wrap_content"
             android:layout_height="48dp"
-            android:background="@drawable/boton"
-            android:paddingHorizontal="16dp"
+            android:background="@drawable/bg_conectar"
+            android:elevation="6dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:paddingHorizontal="22dp"
             android:text="Conectar"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF" />
+            android:textColor="#FFFFFF"
+            android:textSize="15sp" />
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/filaInfo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="20dp"
+        android:clipChildren="false"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/txtDiapo"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="12dp"
             android:layout_weight="1"
-            android:text="– / –"
-            android:textColor="#FFFFFF"
-            android:textSize="34sp"
-            android:textStyle="bold" />
+            android:background="@drawable/bg_card"
+            android:elevation="3dp"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-        <TextView
-            android:id="@+id/txtTiempo"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="00:00"
-            android:textColor="#4FC3F7"
-            android:textSize="34sp"
-            android:textStyle="bold" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.12"
+                android:text="DIAPOSITIVA"
+                android:textColor="#9AA2B8"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/txtDiapo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="sans-serif-black"
+                android:text="– / –"
+                android:textColor="#1C2233"
+                android:textSize="30sp" />
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/barra_fondo">
+
+                <View
+                    android:id="@+id/barra"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/barra_relleno" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cardTiempo"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_boton"
+            android:elevation="3dp"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.12"
+                android:text="TIEMPO"
+                android:textColor="#9AA2B8"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/txtTiempo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="sans-serif-black"
+                android:text="00:00"
+                android:textColor="#6B63FF"
+                android:textSize="30sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Tocá para reiniciar"
+                android:textColor="#B3BACB"
+                android:textSize="11sp" />
+        </LinearLayout>
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/txtTitulo"
+    <LinearLayout
+        android:id="@+id/cardTitulo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:text=""
-        android:textColor="#9AA7B5"
-        android:textSize="16sp" />
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card"
+        android:elevation="3dp"
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="12dp">
 
-    <TextView
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.12"
+            android:text="AHORA"
+            android:textColor="#9AA2B8"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/txtTitulo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="Conectate para empezar"
+            android:textColor="#1C2233"
+            android:textSize="17sp" />
+    </LinearLayout>
+
+    <FrameLayout
         android:id="@+id/zonaTocar"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_marginVertical="16dp"
         android:layout_weight="1"
-        android:background="@drawable/fondo_tocar"
-        android:gravity="center"
-        android:text="Tocá para pasar ▶"
-        android:textColor="#FFFFFF"
-        android:textSize="26sp"
-        android:textStyle="bold" />
+        android:background="@drawable/bg_tocar"
+        android:clipChildren="true"
+        android:elevation="10dp">
+
+        <View
+            android:id="@+id/onda"
+            android:layout_width="120dp"
+            android:layout_height="120dp"
+            android:alpha="0"
+            android:background="@drawable/circulo" />
+
+        <LinearLayout
+            android:id="@+id/contenidoTocar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/flecha"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="▶︎"
+                android:textColor="#FFFFFF"
+                android:textSize="56sp" />
+
+            <TextView
+                android:id="@+id/txtTocar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:fontFamily="sans-serif-black"
+                android:text="Tocá para pasar"
+                android:textColor="#FFFFFF"
+                android:textSize="24sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:alpha="0.75"
+                android:text="o usá el botón de volumen +"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp" />
+        </LinearLayout>
+    </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/fila1"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="60dp"
+        android:clipChildren="false"
         android:orientation="horizontal">
 
-        <Button
+        <TextView
             android:id="@+id/btnAnterior"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/boton"
-            android:text="◀ Anterior"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp" />
+            style="@style/Boton"
+            android:layout_marginEnd="12dp"
+            android:text="◀︎  Anterior" />
 
-        <Button
+        <TextView
             android:id="@+id/btnEjercicios"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/boton"
-            android:text="Ejercicios"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp" />
+            style="@style/Boton"
+            android:text="☰  Ejercicios" />
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/fila2"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="60dp"
+        android:layout_marginTop="12dp"
+        android:clipChildren="false"
         android:orientation="horizontal">
 
-        <Button
+        <TextView
             android:id="@+id/btnIniciar"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:background="@drawable/boton"
-            android:text="Iniciar"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp" />
+            style="@style/Boton"
+            android:layout_marginEnd="12dp"
+            android:text="▶︎  Iniciar" />
 
-        <Button
+        <TextView
             android:id="@+id/btnNegro"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/boton"
-            android:text="Pantalla negra"
-            android:textAllCaps="false"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp" />
+            style="@style/Boton"
+            android:text="◐  Pantalla negra" />
     </LinearLayout>
 </LinearLayout>
