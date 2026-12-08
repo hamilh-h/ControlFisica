@@ -1,6 +1,7 @@
 import time
-import serial
-import serial.tools.list_ports
+import socket
+import ctypes
+from ctypes import wintypes
 import pythoncom
 import win32com.client
 
@@ -8,17 +9,87 @@ PP_RUNNING = 1
 PP_BLACK = 3
 
 
-def elegir_puerto():
-    puertos = list(serial.tools.list_ports.comports())
-    if not puertos:
-        print("No hay puertos COM. Crea el puerto entrante en la configuracion de Bluetooth (ver LEEME).")
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_ulong), ("Data2", ctypes.c_ushort),
+                ("Data3", ctypes.c_ushort), ("Data4", ctypes.c_ubyte * 8)]
+
+
+class SOCKADDR_BTH(ctypes.Structure):
+    _pack_ = 1
+    _fields_ = [("addressFamily", ctypes.c_ushort), ("btAddr", ctypes.c_ulonglong),
+                ("serviceClassId", GUID), ("port", ctypes.c_ulong)]
+
+
+class SOCKET_ADDRESS(ctypes.Structure):
+    _fields_ = [("lpSockaddr", ctypes.c_void_p), ("iSockaddrLength", ctypes.c_int)]
+
+
+class CSADDR_INFO(ctypes.Structure):
+    _fields_ = [("LocalAddr", SOCKET_ADDRESS), ("RemoteAddr", SOCKET_ADDRESS),
+                ("iSocketType", ctypes.c_int), ("iProtocol", ctypes.c_int)]
+
+
+class WSAQUERYSETW(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("lpszServiceInstanceName", wintypes.LPWSTR),
+                ("lpServiceClassId", ctypes.POINTER(GUID)), ("lpVersion", ctypes.c_void_p),
+                ("lpszComment", wintypes.LPWSTR), ("dwNameSpace", wintypes.DWORD),
+                ("lpNSProviderId", ctypes.c_void_p), ("lpszContext", wintypes.LPWSTR),
+                ("dwNumberOfProtocols", wintypes.DWORD), ("lpafpProtocols", ctypes.c_void_p),
+                ("lpszQueryString", wintypes.LPWSTR), ("dwNumberOfCsAddrs", wintypes.DWORD),
+                ("lpcsaBuffer", ctypes.POINTER(CSADDR_INFO)), ("dwOutputFlags", wintypes.DWORD),
+                ("lpBlob", ctypes.c_void_p)]
+
+
+registro = []
+
+
+def publicar_servicio(canal, mac):
+    uuid = GUID(0x00001101, 0x0000, 0x1000, (ctypes.c_ubyte * 8)(0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB))
+    direccion = SOCKADDR_BTH(32, mac, uuid, canal)
+    info = CSADDR_INFO()
+    info.LocalAddr.lpSockaddr = ctypes.cast(ctypes.pointer(direccion), ctypes.c_void_p)
+    info.LocalAddr.iSockaddrLength = ctypes.sizeof(direccion)
+    info.RemoteAddr.lpSockaddr = ctypes.cast(ctypes.pointer(direccion), ctypes.c_void_p)
+    info.RemoteAddr.iSockaddrLength = ctypes.sizeof(direccion)
+    info.iSocketType = 1
+    info.iProtocol = 3
+    q = WSAQUERYSETW()
+    q.dwSize = ctypes.sizeof(q)
+    q.lpszServiceInstanceName = "Control Fisica"
+    q.lpszComment = "Control de PowerPoint"
+    q.lpServiceClassId = ctypes.pointer(uuid)
+    q.dwNameSpace = 16
+    q.dwNumberOfCsAddrs = 1
+    q.lpcsaBuffer = ctypes.pointer(info)
+    registro.extend([uuid, direccion, info, q])
+    r = ctypes.windll.ws2_32.WSASetServiceW(ctypes.byref(q), 0, 0)
+    if r != 0:
+        print("No se pudo publicar el servicio Bluetooth. Error:", ctypes.windll.ws2_32.WSAGetLastError())
+
+
+def crear_servidor():
+    srv = socket.socket(socket.AF_BLUETOOTH, socket.SOCK_STREAM, socket.BTPROTO_RFCOMM)
+    canal = None
+    for c in range(1, 31):
+        try:
+            srv.bind(("00:00:00:00:00:00", c))
+            canal = c
+            break
+        except OSError:
+            pass
+    if canal is None:
+        print("No hay canal Bluetooth libre.")
         input("Enter para salir")
         raise SystemExit
-    print("Puertos disponibles:")
-    for i, p in enumerate(puertos):
-        print(f"  {i + 1}) {p.device} - {p.description}")
-    op = input("Numero del puerto ENTRANTE de Bluetooth: ")
-    return puertos[int(op) - 1].device
+    srv.listen(1)
+    srv.settimeout(1)
+    mac = 0
+    try:
+        mac = int(srv.getsockname()[0].replace(":", ""), 16)
+    except Exception:
+        pass
+    publicar_servicio(canal, mac)
+    return srv
 
 
 def presentacion(app):
@@ -57,10 +128,7 @@ def titulo(slide):
 
 def enviar(puerto, texto):
     texto = texto.replace("\n", " ").replace("\r", " ")
-    try:
-        puerto.write((texto + "\n").encode("utf-8"))
-    except serial.SerialTimeoutException:
-        pass
+    puerto.sendall((texto + "\n").encode("utf-8"))
 
 
 def mandar_lista(puerto, pres):
@@ -139,49 +207,60 @@ def comando(linea, puerto, app):
 def main():
     pythoncom.CoInitialize()
     app = win32com.client.Dispatch("PowerPoint.Application")
-    nombre = elegir_puerto()
-    puerto = serial.Serial(nombre, 9600, timeout=0.2, write_timeout=0.5)
-    print(f"Escuchando en {nombre}. Conecta el celu desde la app.")
+    srv = crear_servidor()
+    print("Listo. Toca Conectar en el celu y elegi esta PC.")
     print("Ctrl + C para cerrar.")
-
-    buffer = ""
-    ultimo_estado = ""
-    ultimo_envio = 0
 
     while True:
         try:
-            datos = puerto.read(256)
-            if datos:
-                buffer += datos.decode("utf-8", errors="ignore")
-                while "\n" in buffer:
-                    linea, buffer = buffer.split("\n", 1)
-                    linea = linea.strip()
-                    if linea:
-                        print("<-", linea)
-                        try:
-                            comando(linea, puerto, app)
-                        except Exception as e:
-                            enviar(puerto, f"ERROR|{e}")
-                        ultimo_estado = ""
-
-            ahora = time.time()
-            try:
-                est = estado(presentacion(app))
-            except Exception:
-                est = "ESTADO|0|0|0|0"
-            if est != ultimo_estado or ahora - ultimo_envio > 2:
-                enviar(puerto, est)
-                ultimo_estado = est
-                ultimo_envio = ahora
-        except serial.SerialException:
-            print("Se corto la conexion. Reintentando...")
-            puerto.close()
-            time.sleep(2)
-            puerto = serial.Serial(nombre, 9600, timeout=0.2, write_timeout=0.5)
+            puerto, _ = srv.accept()
+        except socket.timeout:
+            continue
         except KeyboardInterrupt:
             break
+        print("Celu conectado")
+        puerto.settimeout(0.2)
+        buffer = ""
+        ultimo_estado = ""
+        ultimo_envio = 0
+        try:
+            while True:
+                try:
+                    datos = puerto.recv(256)
+                    if not datos:
+                        break
+                    buffer += datos.decode("utf-8", errors="ignore")
+                    while "\n" in buffer:
+                        linea, buffer = buffer.split("\n", 1)
+                        linea = linea.strip()
+                        if linea:
+                            print("<-", linea)
+                            try:
+                                comando(linea, puerto, app)
+                            except Exception as e:
+                                enviar(puerto, f"ERROR|{e}")
+                            ultimo_estado = ""
+                except socket.timeout:
+                    pass
 
-    puerto.close()
+                ahora = time.time()
+                try:
+                    est = estado(presentacion(app))
+                except Exception:
+                    est = "ESTADO|0|0|0|0"
+                if est != ultimo_estado or ahora - ultimo_envio > 2:
+                    enviar(puerto, est)
+                    ultimo_estado = est
+                    ultimo_envio = ahora
+        except KeyboardInterrupt:
+            puerto.close()
+            break
+        except OSError:
+            pass
+        puerto.close()
+        print("Celu desconectado. Esperando de nuevo...")
+
+    srv.close()
 
 
 if __name__ == "__main__":
