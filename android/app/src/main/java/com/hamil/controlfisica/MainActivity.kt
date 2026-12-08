@@ -9,7 +9,17 @@ import android.app.Dialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
-import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothGattServer
+import android.bluetooth.BluetoothGattServerCallback
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.os.ParcelUuid
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -34,16 +44,15 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.io.OutputStream
 import java.util.UUID
-import java.util.concurrent.Executors
 
 @SuppressLint("MissingPermission", "ClickableViewAccessibility", "SetTextI18n")
 class MainActivity : Activity() {
 
-    private val uuidSpp: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val uuidServicio: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+    private val uuidRx: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+    private val uuidTx: UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
+    private val uuidCccd: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
     private lateinit var txtEstado: TextView
     private lateinit var punto: View
@@ -60,9 +69,15 @@ class MainActivity : Activity() {
     private lateinit var btnNegro: TextView
 
     private var adapter: BluetoothAdapter? = null
-    private var socket: BluetoothSocket? = null
-    private var salida: OutputStream? = null
-    private val envios = Executors.newSingleThreadExecutor()
+    private var servidor: BluetoothGattServer? = null
+    private var caracTx: BluetoothGattCharacteristic? = null
+    @Volatile private var pc: BluetoothDevice? = null
+    @Volatile private var activo = false
+    @Volatile private var avisoActivo = false
+    @Volatile private var enviando = false
+    private var esperandoPermiso = false
+    private val cola = mutableListOf<ByteArray>()
+    private val entrada = StringBuilder()
 
     private val titulos = mutableListOf<String>()
     private var mostrarListaAlLlegar = false
@@ -116,7 +131,7 @@ class MainActivity : Activity() {
 
         btnConectar.setOnClickListener {
             rebote(it)
-            if (socket != null) desconectar() else elegirDispositivo()
+            if (activo) desconectar() else empezarAnuncio()
         }
 
         zonaTocar.setOnTouchListener { v, e ->
@@ -149,7 +164,7 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.btnEjercicios).setOnClickListener {
             rebote(it)
-            if (socket == null) {
+            if (pc == null) {
                 aviso("Primero conectate a la PC")
             } else {
                 mostrarListaAlLlegar = true
@@ -240,25 +255,35 @@ class MainActivity : Activity() {
     }
 
     private fun pedirPermiso() {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 1)
+        if (Build.VERSION.SDK_INT >= 31 && !tienePermiso()) {
+            requestPermissions(
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE), 1
+            )
         }
     }
 
     private fun tienePermiso(): Boolean {
         return Build.VERSION.SDK_INT < 31 ||
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED)
     }
 
-    private fun elegirDispositivo() {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (esperandoPermiso && tienePermiso()) {
+            esperandoPermiso = false
+            empezarAnuncio()
+        }
+    }
+
+    private fun empezarAnuncio() {
         val bt = adapter
         if (bt == null) {
             aviso("Este celu no tiene Bluetooth")
             return
         }
         if (!tienePermiso()) {
+            esperandoPermiso = true
             pedirPermiso()
             return
         }
@@ -266,83 +291,179 @@ class MainActivity : Activity() {
             aviso("Prendé el Bluetooth")
             return
         }
-        val vinculados = bt.bondedDevices.toList()
-        if (vinculados.isEmpty()) {
-            aviso("Vinculá primero la PC desde los ajustes de Bluetooth")
+        val anunciador = bt.bluetoothLeAdvertiser
+        if (anunciador == null) {
+            aviso("Este celu no puede anunciarse por Bluetooth LE")
             return
         }
-        val nombres = vinculados.map { it.name ?: it.address }
-        mostrarHoja("Elegí la PC", "Dispositivos vinculados", nombres, -1) { i ->
-            conectar(vinculados[i])
+        cerrarServidor()
+        val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+        val srv = manager.openGattServer(this, gattCallback)
+        if (srv == null) {
+            aviso("No se pudo abrir el Bluetooth")
+            return
+        }
+        servidor = srv
+        val servicio = BluetoothGattService(uuidServicio, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        val rx = BluetoothGattCharacteristic(
+            uuidRx,
+            BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        val tx = BluetoothGattCharacteristic(
+            uuidTx,
+            BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_READ,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        )
+        tx.addDescriptor(
+            BluetoothGattDescriptor(
+                uuidCccd,
+                BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE
+            )
+        )
+        servicio.addCharacteristic(rx)
+        servicio.addCharacteristic(tx)
+        caracTx = tx
+        srv.addService(servicio)
+        cambiarEstado("Esperando a la PC…", 0xFFFFB547.toInt(), true)
+        btnConectar.text = "Cancelar"
+        activo = true
+    }
+
+    private fun anunciar() {
+        val anunciador = adapter?.bluetoothLeAdvertiser ?: return
+        val ajustes = AdvertiseSettings.Builder()
+            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setConnectable(true)
+            .setTimeout(0)
+            .build()
+        val datos = AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .addServiceUuid(ParcelUuid(uuidServicio))
+            .build()
+        try {
+            anunciador.startAdvertising(ajustes, datos, anuncioCallback)
+        } catch (_: Exception) {
         }
     }
 
-    private fun conectar(dispositivo: BluetoothDevice) {
-        cambiarEstado("Conectando…", 0xFFFFB547.toInt(), true)
-        Thread {
-            try {
-                adapter?.cancelDiscovery()
-                val s = abrirSocket(dispositivo)
-                socket = s
-                salida = s.outputStream
-                runOnUiThread {
-                    cambiarEstado("Conectado · ${dispositivo.name}", 0xFF22C08A.toInt(), false)
-                    btnConectar.text = "Desconectar"
-                    txtTitulo.text = "Listo para presentar"
-                }
-                enviar("LISTA")
-                leer(s)
-            } catch (e: Exception) {
-                runOnUiThread {
-                    aviso("No se pudo conectar. ¿Está abierto el programa en la PC?")
-                    marcarDesconectado()
-                }
-            }
-        }.start()
+    private fun pararAnuncio() {
+        try {
+            adapter?.bluetoothLeAdvertiser?.stopAdvertising(anuncioCallback)
+        } catch (_: Exception) {
+        }
     }
 
-    private fun abrirSocket(dispositivo: BluetoothDevice): BluetoothSocket {
-        try {
-            val s = dispositivo.createRfcommSocketToServiceRecord(uuidSpp)
-            s.connect()
-            return s
-        } catch (_: Exception) {
-        }
-        try {
-            val s = dispositivo.createInsecureRfcommSocketToServiceRecord(uuidSpp)
-            s.connect()
-            return s
-        } catch (_: Exception) {
-        }
-        val metodo = dispositivo.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-        for (canal in 1..30) {
-            runOnUiThread { txtEstado.text = "Buscando… canal $canal" }
-            try {
-                val s = metodo.invoke(dispositivo, canal) as BluetoothSocket
-                s.connect()
-                return s
-            } catch (_: Exception) {
-            }
-        }
-        throw Exception("sin conexion")
-    }
-
-    private fun leer(s: BluetoothSocket) {
-        try {
-            val lector = BufferedReader(InputStreamReader(s.inputStream, Charsets.UTF_8))
-            while (true) {
-                val linea = lector.readLine() ?: break
-                runOnUiThread { procesar(linea.trim()) }
-            }
-        } catch (_: Exception) {
-        }
-        runOnUiThread {
-            if (socket === s) {
-                socket = null
-                aviso("Se cortó la conexión")
+    private val anuncioCallback = object : AdvertiseCallback() {
+        override fun onStartFailure(errorCode: Int) {
+            runOnUiThread {
+                aviso("No se pudo anunciar (error $errorCode)")
                 marcarDesconectado()
             }
         }
+    }
+
+    private val gattCallback = object : BluetoothGattServerCallback() {
+        override fun onServiceAdded(status: Int, service: BluetoothGattService?) {
+            anunciar()
+        }
+
+        override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                pc = device
+                runOnUiThread {
+                    cambiarEstado("Conectado a la PC", 0xFF22C08A.toInt(), false)
+                    btnConectar.text = "Desconectar"
+                    txtTitulo.text = "Listo para presentar"
+                }
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED && device == pc) {
+                pc = null
+                avisoActivo = false
+                synchronized(cola) { cola.clear() }
+                enviando = false
+                runOnUiThread {
+                    if (activo) {
+                        cambiarEstado("Esperando a la PC…", 0xFFFFB547.toInt(), true)
+                        btnConectar.text = "Cancelar"
+                    }
+                }
+            }
+        }
+
+        override fun onCharacteristicWriteRequest(
+            device: BluetoothDevice, requestId: Int, characteristic: BluetoothGattCharacteristic,
+            preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?
+        ) {
+            if (responseNeeded) servidor?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+            if (value == null) return
+            entrada.append(String(value, Charsets.UTF_8))
+            while (true) {
+                val i = entrada.indexOf("\n")
+                if (i < 0) break
+                val linea = entrada.substring(0, i).trim()
+                entrada.delete(0, i + 1)
+                if (linea.isNotEmpty()) runOnUiThread { procesar(linea) }
+            }
+        }
+
+        override fun onDescriptorWriteRequest(
+            device: BluetoothDevice, requestId: Int, descriptor: BluetoothGattDescriptor,
+            preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray?
+        ) {
+            if (responseNeeded) servidor?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
+            avisoActivo = value != null && value.isNotEmpty() && value[0].toInt() != 0
+        }
+
+        override fun onCharacteristicReadRequest(
+            device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic
+        ) {
+            servidor?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, ByteArray(0))
+        }
+
+        override fun onNotificationSent(device: BluetoothDevice, status: Int) {
+            enviando = false
+            siguienteEnvio()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun siguienteEnvio() {
+        val srv = servidor ?: return
+        val dev = pc ?: return
+        val tx = caracTx ?: return
+        val datos: ByteArray
+        synchronized(cola) {
+            if (enviando || cola.isEmpty()) return
+            datos = cola.removeAt(0)
+            enviando = true
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                srv.notifyCharacteristicChanged(dev, tx, false, datos)
+            } else {
+                tx.value = datos
+                srv.notifyCharacteristicChanged(dev, tx, false)
+            }
+        } catch (_: Exception) {
+            enviando = false
+        }
+    }
+
+    private fun cerrarServidor() {
+        pararAnuncio()
+        val srv = servidor
+        val dev = pc
+        try {
+            if (srv != null && dev != null) srv.cancelConnection(dev)
+            srv?.close()
+        } catch (_: Exception) {
+        }
+        servidor = null
+        pc = null
+        avisoActivo = false
+        enviando = false
+        synchronized(cola) { cola.clear() }
     }
 
     private fun procesar(linea: String) {
@@ -483,32 +604,21 @@ class MainActivity : Activity() {
     }
 
     private fun enviar(cmd: String) {
-        val out = salida
-        if (socket == null || out == null) {
+        if (pc == null) {
             aviso("No estás conectado")
             return
         }
-        envios.execute {
-            try {
-                out.write((cmd + "\n").toByteArray(Charsets.UTF_8))
-                out.flush()
-            } catch (_: Exception) {
-            }
-        }
+        synchronized(cola) { cola.add((cmd + "\n").toByteArray(Charsets.UTF_8)) }
+        siguienteEnvio()
     }
 
     private fun desconectar() {
-        val s = socket
-        socket = null
-        try {
-            s?.close()
-        } catch (_: Exception) {
-        }
+        activo = false
+        cerrarServidor()
         marcarDesconectado()
     }
 
     private fun marcarDesconectado() {
-        salida = null
         cambiarEstado("Desconectado", 0xFFFF5C7A.toInt(), false)
         btnConectar.text = "Conectar"
     }
@@ -533,7 +643,7 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (socket != null) {
+        if (pc != null) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
                 animarFlecha(1)
                 enviar("SIG")
@@ -550,7 +660,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        desconectar()
-        envios.shutdown()
+        activo = false
+        cerrarServidor()
     }
 }
